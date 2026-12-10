@@ -16,8 +16,8 @@ const WORLD_FEEDS = [
   { name: 'Al Jazeera', url: 'https://www.aljazeera.com/xml/rss/all.xml' },
   { name: 'DW', url: 'https://rss.dw.com/rdf/rss-en-top' },
 ];
-const MAX_TR_NEWS = 8;
-const MAX_WORLD_NEWS = 8;
+const MAX_TR_NEWS = 5;
+const MAX_WORLD_NEWS = 5;
 
 // ---------- yardımcılar ----------
 const BROWSER_HEADERS = {
@@ -242,7 +242,12 @@ async function fetchEvents() {
   q.append('fq', 'start:[NOW TO NOW+7DAY]');
   q.append('fq', `city:"${city}"`);
   const j = await getJSON('https://www.biletix.com/solr/tr/select/?' + q.toString());
-  const docs = (j.response?.docs || []).filter((d) => EVENT_CATS[d.category]);
+  // Solr alanları bazen dizi olarak gelir: ilk değeri metin olarak al
+  const one = (v) => (Array.isArray(v) ? v[0] : v);
+  const str = (v) => (one(v) == null ? '' : String(one(v)));
+  const docs = (j.response?.docs || [])
+    .map((d) => ({ name: str(d.name), venue: str(d.venue), start: str(d.start), category: str(d.category).toUpperCase(), eventid: str(d.eventid) }))
+    .filter((d) => EVENT_CATS[d.category]);
   // Aynı etkinliğin farklı seanslarını birleştir, kategorileri dengeli dağıt
   const byCat = {}, seen = new Set();
   for (const d of docs) {
