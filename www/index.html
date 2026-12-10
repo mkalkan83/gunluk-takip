@@ -2,6 +2,7 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8" />
+  <meta name="theme-color" content="#0f1419" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Günlük Takip</title>
   <link rel="stylesheet" href="style.css" />
@@ -14,8 +15,12 @@
         <h1>Günlük Takip</h1>
         <p id="today" class="muted"></p>
       </div>
-      <button id="refresh" aria-label="Yenile">⟳</button>
+      <div class="actions">
+        <button id="theme-btn" class="icon-btn" aria-label="Ekran rengi">🎨</button>
+        <button id="refresh" class="icon-btn" aria-label="Yenile">⟳</button>
+      </div>
     </header>
+    <div id="themes" class="themes" hidden></div>
 
     <section class="card">
       <h2>Döviz</h2>
@@ -40,6 +45,12 @@
       <h2>Günün Manşetleri</h2>
       <ol id="news" class="news"></ol>
       <p id="news-msg" class="muted small"></p>
+    </section>
+
+    <section class="card">
+      <h2>Vizyondaki Filmler</h2>
+      <ol id="movies" class="movies"></ol>
+      <p id="movies-msg" class="muted small"></p>
     </section>
 
     <p id="updated" class="muted small center"></p>

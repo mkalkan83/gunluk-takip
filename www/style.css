@@ -1,9 +1,9 @@
 :root {
   --bg: #0f1419; --card: #1a222c; --text: #e8edf2; --muted: #8a97a6;
-  --accent: #4fa3ff; --warm: #ff9a5a; --cool: #6cc4ff;
+  --accent: #4fa3ff; --warm: #ff9a5a; --cool: #6cc4ff; --card2: #222c38;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--text);
+html, body { margin: 0; background: var(--bg); color: var(--text); transition: background .3s, color .3s;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 main { padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px);
   max-width: 640px; margin: 0 auto; transition: transform .2s; }
@@ -13,8 +13,16 @@ h2 { margin: 0 0 10px; font-size: 1rem; font-weight: 600; }
 .muted { color: var(--muted); font-weight: 400; }
 .small { font-size: .8rem; margin: 8px 0 0; }
 .center { text-align: center; }
-#refresh { background: var(--card); color: var(--text); border: 0; border-radius: 50%;
-  width: 44px; height: 44px; font-size: 1.4rem; }
+.actions { display: flex; gap: 8px; }
+.icon-btn { background: var(--card); color: var(--text); border: 0; border-radius: 50%;
+  width: 44px; height: 44px; font-size: 1.3rem; }
+.themes { display: flex; flex-wrap: wrap; gap: 10px; background: var(--card); border-radius: 16px;
+  padding: 12px; margin-bottom: 12px; }
+.themes[hidden] { display: none; }
+.swatch { display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0;
+  color: var(--text); font-size: .75rem; width: 60px; }
+.swatch i { width: 40px; height: 40px; border-radius: 50%; border: 3px solid transparent; display: block; }
+.swatch.on i { border-color: var(--accent); }
 #refresh.spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
@@ -25,7 +33,7 @@ h2 { margin: 0 0 10px; font-size: 1rem; font-weight: 600; }
 .now { font-size: .95rem; margin-bottom: 10px; }
 .now b { font-size: 1.6rem; }
 .days { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.day { background: #222c38; border-radius: 12px; padding: 10px; }
+.day { background: var(--card2); border-radius: 12px; padding: 10px; }
 .day .t { font-size: .85rem; color: var(--muted); }
 .day .icon { font-size: 1.6rem; }
 .day .hi { color: var(--warm); font-size: 1.3rem; font-weight: 700; }
@@ -37,3 +45,12 @@ h2 { margin: 0 0 10px; font-size: 1rem; font-weight: 600; }
 .news .src { color: var(--muted); font-size: .75rem; display: block; }
 .pull { position: fixed; top: 0; left: 0; right: 0; text-align: center; padding: 10px;
   color: var(--accent); opacity: 0; transition: opacity .2s; pointer-events: none; }
+.movies { margin: 0; padding: 0; list-style: none; }
+.movies li { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.movies img { width: 46px; height: 64px; object-fit: cover; border-radius: 6px; background: var(--card2); flex: none; }
+.movies .info { flex: 1; min-width: 0; }
+.movies a { color: var(--text); text-decoration: none; font-weight: 600; }
+.movies .sub { color: var(--muted); font-size: .75rem; display: block; }
+.imdb { flex: none; background: #f5c518; color: #000; font-weight: 700; border-radius: 6px;
+  padding: 4px 8px; font-size: .85rem; text-align: center; min-width: 54px; }
+.imdb small { display: block; font-size: .6rem; font-weight: 600; }

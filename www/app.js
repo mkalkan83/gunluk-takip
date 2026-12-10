@@ -11,11 +11,15 @@ const NEWS_FEEDS = [
 const MAX_NEWS = 10;
 
 // ---------- yardımcılar ----------
-async function getText(url) {
+const BROWSER_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36',
+  'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.8',
+};
+async function getText(url, headers) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT);
   try {
-    const r = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+    const r = await fetch(url, { signal: ctrl.signal, cache: 'no-store', headers: headers || {} });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return await r.text();
   } finally {
@@ -170,6 +174,153 @@ function showNews(items, cachedAt) {
   $('news-msg').textContent = cachedAt ? `Çevrimdışı, ${hhmm(cachedAt)} verisi` : '';
 }
 
+
+// ---------- vizyondaki filmler ----------
+const MAX_MOVIES = 5;
+const BP = 'https://www.beyazperde.com';
+const parseHTML = (s) => new DOMParser().parseFromString(s, 'text/html');
+
+async function fetchMovieList() {
+  const doc = parseHTML(await getText(BP + '/filmler/vizyondakiler/', BROWSER_HEADERS));
+  const links = [...doc.querySelectorAll('a.meta-title-link, .meta-title a')];
+  const out = [], seen = new Set();
+  for (const a of links) {
+    const href = a.getAttribute('href') || '';
+    if (!/\/filmler\/film-\d+/.test(href) || seen.has(href)) continue;
+    seen.add(href);
+    const card = a.closest('.card, li, article') || a.parentElement;
+    const img = card?.querySelector('img');
+    const poster = img && (img.getAttribute('data-src') || img.getAttribute('src'));
+    const info = card?.querySelector('.meta-body-info')?.textContent.replace(/\s+/g, ' ').trim() || '';
+    out.push({
+      title: a.textContent.trim(),
+      url: new URL(href, BP).href,
+      poster: poster && !poster.startsWith('data:') ? poster : '',
+      info,
+    });
+    if (out.length >= MAX_MOVIES) break;
+  }
+  if (!out.length) throw new Error('Vizyon listesi okunamadı.');
+  return out;
+}
+
+async function originalTitle(movie) {
+  try {
+    const doc = parseHTML(await getText(movie.url, BROWSER_HEADERS));
+    for (const el of doc.querySelectorAll('.meta-body-item, .item, li, div, span')) {
+      const t = el.textContent.replace(/\s+/g, ' ').trim();
+      const m = t.match(/^Orijinal ad[ıi]\s*:?\s*(.+)$/i);
+      if (m && m[1].length < 120) return m[1].trim();
+    }
+  } catch (_) { /* yok say */ }
+  return null;
+}
+
+async function imdbSearch(q) {
+  const clean = q.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return null;
+  const j = await getJSON(`https://v3.sg.media-imdb.com/suggestion/${clean[0]}/${encodeURIComponent(clean)}.json`);
+  const year = new Date().getFullYear();
+  const hits = (j.d || []).filter((d) => /^tt/.test(d.id) && (!d.qid || d.qid === 'movie' || d.qid === 'tvMovie'));
+  return hits.find((d) => d.y && d.y >= year - 2) || null;
+}
+
+async function imdbRating(id) {
+  const cache = load('imdb:' + id);
+  if (cache && Date.now() - cache.t < 12 * 3600 * 1000) return cache.v;
+  const html = await getText(`https://www.imdb.com/title/${id}/`, BROWSER_HEADERS);
+  const m = html.match(/"aggregateRating"\s*:\s*\{[^}]*?"ratingValue"\s*:\s*"?([\d.]+)/);
+  const v = m ? parseFloat(m[1]) : null;
+  save('imdb:' + id, v);
+  return v;
+}
+
+async function enrichMovie(movie) {
+  try {
+    let hit = await imdbSearch(movie.title).catch(() => null);
+    if (!hit) {
+      const orig = await originalTitle(movie);
+      if (orig) hit = await imdbSearch(orig).catch(() => null);
+    }
+    if (hit) {
+      movie.imdbId = hit.id;
+      movie.imdbTitle = hit.l;
+      if (!movie.poster && hit.i?.imageUrl) movie.poster = hit.i.imageUrl;
+      movie.rating = await imdbRating(hit.id).catch(() => null);
+    }
+  } catch (_) { /* puan olmadan göster */ }
+  return movie;
+}
+
+async function fetchMovies() {
+  const list = await fetchMovieList();
+  return Promise.all(list.map(enrichMovie));
+}
+
+function showMovies(items, cachedAt) {
+  const ol = $('movies');
+  ol.innerHTML = '';
+  for (const m of items) {
+    const li = document.createElement('li');
+    const img = document.createElement('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    if (m.poster) img.src = m.poster;
+    const info = document.createElement('div');
+    info.className = 'info';
+    const a = document.createElement('a');
+    a.href = m.imdbId ? `https://m.imdb.com/title/${m.imdbId}/` : m.url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = m.title;
+    const sub = document.createElement('span');
+    sub.className = 'sub';
+    sub.textContent = [m.imdbTitle && m.imdbTitle !== m.title ? m.imdbTitle : '', m.info].filter(Boolean).join(' · ');
+    info.append(a, sub);
+    const badge = document.createElement('div');
+    badge.className = 'imdb';
+    badge.innerHTML = '<small>IMDb</small>';
+    badge.append(m.rating ? m.rating.toFixed(1) : '–');
+    li.append(img, info, badge);
+    ol.append(li);
+  }
+  $('movies-msg').textContent = 'Kaynak: Beyazperde, IMDb' + (cachedAt ? ` · çevrimdışı, ${hhmm(cachedAt)} verisi` : '');
+}
+
+// ---------- ekran rengi ----------
+const THEMES = {
+  gece:    { name: 'Gece',    bg: '#0f1419', card: '#1a222c', card2: '#222c38', text: '#e8edf2', muted: '#8a97a6', accent: '#4fa3ff' },
+  acik:    { name: 'Açık',    bg: '#f2f4f7', card: '#ffffff', card2: '#eef1f5', text: '#18202a', muted: '#66727f', accent: '#1f6feb' },
+  lacivert:{ name: 'Lacivert',bg: '#0b1736', card: '#13244f', card2: '#1b2f63', text: '#eaf0ff', muted: '#9fb0d6', accent: '#7fb2ff' },
+  orman:   { name: 'Orman',   bg: '#0f1d17', card: '#17291f', card2: '#1f3629', text: '#e6f2ea', muted: '#8fae9b', accent: '#4cc38a' },
+  mor:     { name: 'Mor',     bg: '#1a1029', card: '#26183b', card2: '#31204b', text: '#f1eafd', muted: '#ad9cc9', accent: '#b98cff' },
+  gunbatimi:{ name: 'Gün batımı', bg: '#2a1410', card: '#3a1d17', card2: '#4a261e', text: '#fff0ea', muted: '#d2a89b', accent: '#ff8a5c' },
+  kum:     { name: 'Kum',     bg: '#f6efe3', card: '#fffaf1', card2: '#f1e6d3', text: '#2d2418', muted: '#7d6c55', accent: '#c26a1b' },
+};
+function applyTheme(key) {
+  const t = THEMES[key] || THEMES.gece;
+  const r = document.documentElement.style;
+  r.setProperty('--bg', t.bg); r.setProperty('--card', t.card); r.setProperty('--card2', t.card2);
+  r.setProperty('--text', t.text); r.setProperty('--muted', t.muted); r.setProperty('--accent', t.accent);
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', t.bg);
+  localStorage.setItem('theme', key);
+  document.querySelectorAll('.swatch').forEach((b) => b.classList.toggle('on', b.dataset.k === key));
+}
+(function themePicker() {
+  const box = $('themes');
+  for (const [k, t] of Object.entries(THEMES)) {
+    const b = document.createElement('button');
+    b.className = 'swatch';
+    b.dataset.k = k;
+    b.innerHTML = `<i style="background: linear-gradient(135deg, ${t.bg} 50%, ${t.accent} 50%)"></i>`;
+    b.append(t.name);
+    b.addEventListener('click', () => applyTheme(k));
+    box.append(b);
+  }
+  $('theme-btn').addEventListener('click', () => { box.hidden = !box.hidden; });
+  applyTheme(localStorage.getItem('theme') || 'gece');
+})();
+
 // ---------- yükleme ----------
 async function section(key, fetcher, show, msgId) {
   try {
@@ -193,6 +344,7 @@ async function refresh() {
     section('rates', fetchRates, showRates, 'rate-src'),
     section('weather', fetchWeather, showWeather, 'weather-msg'),
     section('news', fetchNews, showNews, 'news-msg'),
+    section('movies', fetchMovies, showMovies, 'movies-msg'),
   ]);
   $('updated').textContent = 'Son güncelleme: ' + hhmm(Date.now());
   $('refresh').classList.remove('spin');
@@ -204,6 +356,7 @@ function showCached() {
   const r = load('rates'); if (r) showRates(r.v, r.t);
   const w = load('weather'); if (w) showWeather(w.v, w.t);
   const n = load('news'); if (n) showNews(n.v, n.t);
+  const m = load('movies'); if (m) showMovies(m.v, m.t);
 }
 
 // Aşağı çekerek yenileme
