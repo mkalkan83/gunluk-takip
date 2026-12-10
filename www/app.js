@@ -519,6 +519,79 @@ function showRecipe(d, cachedAt) {
   $('recipe-msg').textContent = `Kaynak: Google Trends, Türkiye, ${d.range}` + (cachedAt ? ` · çevrimdışı, ${hhmm(cachedAt)} verisi` : '');
 }
 
+
+// ---------- popüler tarifler (Nefis Yemek Tarifleri) ----------
+const NYT = 'https://www.nefisyemektarifleri.com';
+async function fetchPopular() {
+  const doc = parseHTML(await getText(NYT + '/', BROWSER_HEADERS));
+  const isRecipe = (href) => {
+    try {
+      const u = new URL(href, NYT);
+      return u.hostname.endsWith('nefisyemektarifleri.com') &&
+        /^\/[a-z0-9-]{8,}\/?$/.test(u.pathname) && !/(kategori|uye|ara|etiket|video|blog|iletisim|hakkimizda|gizlilik|tarif-ekle)/.test(u.pathname);
+    } catch { return false; }
+  };
+  const collect = (root) => {
+    const out = [], seen = new Set();
+    for (const a of root.querySelectorAll('a[href]')) {
+      const href = new URL(a.getAttribute('href'), NYT).href.split('?')[0];
+      if (!isRecipe(href) || seen.has(href)) continue;
+      const title = (a.getAttribute('title') || a.textContent || a.querySelector('img')?.alt || '').replace(/\s+/g, ' ').trim();
+      if (title.length < 4) continue;
+      seen.add(href);
+      out.push({ title, url: href });
+    }
+    return out;
+  };
+  // "Popüler" ya da "En çok" başlıklı bölümü bul
+  let items = [];
+  for (const h of doc.querySelectorAll('h1, h2, h3, h4, .title, [class*="title"]')) {
+    if (!/popüler|en çok|en cok|trend/i.test(h.textContent)) continue;
+    let box = h.parentElement;
+    for (let i = 0; i < 3 && box && collect(box).length < 3; i++) box = box.parentElement;
+    if (box) items = collect(box);
+    if (items.length >= 3) break;
+  }
+  if (items.length < 3) items = collect(doc);
+  if (!items.length) throw new Error('Popüler tarifler okunamadı.');
+  return items.slice(0, 5);
+}
+function showPopular(items, cachedAt) {
+  const ol = $('popular');
+  ol.innerHTML = '';
+  for (const r of items) {
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.href = r.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = r.title;
+    li.append(a);
+    ol.append(li);
+  }
+  $('popular-msg').textContent = cachedAt ? `Çevrimdışı, ${hhmm(cachedAt)} verisi` : '';
+}
+
+// ---------- günün tarifi ----------
+function showDaily() {
+  const day = Math.floor((Date.now() + 3 * 3600 * 1000) / 864e5); // Türkiye saatine göre gün
+  const r = DAILY_RECIPES[day % DAILY_RECIPES.length];
+  const box = $('daily');
+  box.className = 'daily';
+  box.innerHTML = '';
+  const t = document.createElement('div');
+  t.className = 'daily-title';
+  t.textContent = '🍽️ ' + r.name;
+  const tm = document.createElement('span');
+  tm.className = 'muted small';
+  tm.textContent = ' · ' + r.time;
+  t.append(tm);
+  const ul = document.createElement('ul');
+  r.ing.forEach((x) => { const li = document.createElement('li'); li.textContent = x; ul.append(li); });
+  const ol = document.createElement('ol');
+  r.steps.forEach((x) => { const li = document.createElement('li'); li.textContent = x; ol.append(li); });
+  const b1 = document.createElement('b'); b1.textContent = 'Malzemeler';
+  const b2 = document.createElement('b'); b2.textContent = 'Yapılışı';
+  box.append(t, b1, ul, b2, ol);
+}
+
 // ---------- ekran rengi ----------
 const THEMES = {
   gece:    { name: 'Gece',    bg: '#0f1419', card: '#1a222c', card2: '#222c38', text: '#e8edf2', muted: '#8a97a6', accent: '#4fa3ff' },
@@ -581,6 +654,8 @@ async function refresh() {
     section('movies', fetchMovies, showMovies, 'movies-msg'),
     section('books', fetchBooks, showBooks, 'books-msg'),
     section('recipe', fetchRecipe, showRecipe, 'recipe-msg'),
+    section('popular', fetchPopular, showPopular, 'popular-msg'),
+    Promise.resolve().then(showDaily),
   ]);
   $('updated').textContent = 'Son güncelleme: ' + hhmm(Date.now());
   $('refresh').classList.remove('spin');
@@ -597,6 +672,8 @@ function showCached() {
   const m = load('movies'); if (m) showMovies(m.v, m.t);
   const b = load('books'); if (b) showBooks(b.v, b.t);
   const rc = load('recipe'); if (rc) showRecipe(rc.v, rc.t);
+  const pp = load('popular'); if (pp) showPopular(pp.v, pp.t);
+  showDaily();
 }
 
 // Aşağı çekerek yenileme
