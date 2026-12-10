@@ -3,8 +3,10 @@
 USD/TRY, EUR/TRY, bulunduğunuz yerde bugün ve yarının sıcaklığı ve günün manşetleri tek ekranda.
 
 - Kur: TCMB günlük kurları (yedek: open.er-api.com)
+- Gram altın: Truncgil Finans (yedek: gold-api.com ons fiyatından hesap)
 - Hava: Open-Meteo, konum adı: BigDataCloud
-- Haber: TRT Haber, AA, BBC Türkçe RSS
+- Haber: Türkiye için Mynet; dünya için BBC World, The Guardian, Al Jazeera, DW
+- Etkinlikler: Biletix, bulunulan şehirde 7 gün içindeki spor, sanat, tiyatro ve konserler
 - Filmler: Beyazperde vizyon listesi, IMDb puanı
 - Kitaplar: D&R yeni çıkanlar
 - Ekran rengi: 🎨 düğmesinden 7 tema

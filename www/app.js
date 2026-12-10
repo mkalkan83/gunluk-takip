@@ -3,12 +3,21 @@
 const $ = (id) => document.getElementById(id);
 const TIMEOUT = 12000;
 
-const NEWS_FEEDS = [
-  { name: 'TRT Haber', url: 'https://www.trthaber.com/manset_articles.rss' },
-  { name: 'AA', url: 'https://www.aa.com.tr/tr/rss/default?cat=guncel' },
-  { name: 'BBC Türkçe', url: 'https://feeds.bbci.co.uk/turkce/rss.xml' },
+// Türkiye haberleri: Mynet (ilk çalışan adres kullanılır)
+const MYNET_FEEDS = [
+  'https://www.mynet.com/haber/rss/gununozeti',
+  'https://www.mynet.com/haber/rss/sondakika',
+  'https://www.mynet.com/haber/rss/guncel',
 ];
-const MAX_NEWS = 10;
+// Uluslararası kaynaklar
+const WORLD_FEEDS = [
+  { name: 'BBC World', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
+  { name: 'The Guardian', url: 'https://www.theguardian.com/world/rss' },
+  { name: 'Al Jazeera', url: 'https://www.aljazeera.com/xml/rss/all.xml' },
+  { name: 'DW', url: 'https://rss.dw.com/rdf/rss-en-top' },
+];
+const MAX_TR_NEWS = 8;
+const MAX_WORLD_NEWS = 8;
 
 // ---------- yardımcılar ----------
 const BROWSER_HEADERS = {
@@ -52,6 +61,26 @@ function showRates(d, cachedAt) {
   $('usd').textContent = fmtTL(d.usd);
   $('eur').textContent = fmtTL(d.eur);
   $('rate-src').textContent = d.src + (cachedAt ? ` · çevrimdışı, ${hhmm(cachedAt)} verisi` : '');
+}
+
+// ---------- altın ----------
+async function fetchGold() {
+  try {
+    const j = await getJSON('https://finans.truncgil.com/v4/today.json');
+    const g = j.GRA || j['gram-altin'] || Object.values(j).find((v) => v && /gram alt/i.test(v.Name || ''));
+    const num = (x) => parseFloat(String(x).replace(/\./g, '').replace(',', '.'));
+    const v = typeof g.Selling === 'number' ? g.Selling : (String(g.Selling).includes(',') ? num(g.Selling) : parseFloat(g.Selling));
+    if (!v) throw new Error('gram altın yok');
+    return { gram: v, src: 'Truncgil Finans' };
+  } catch (e) {
+    // Yedek: ons altın (USD) × USD/TRY ÷ 31,1035
+    const [x, r] = await Promise.all([getJSON('https://api.gold-api.com/price/XAU'), getJSON('https://open.er-api.com/v6/latest/USD')]);
+    return { gram: (x.price * r.rates.TRY) / 31.1035, src: 'ons fiyatından hesaplandı' };
+  }
+}
+function showGold(d, cachedAt) {
+  $('gold').textContent = d.gram.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺';
+  $('gold-src').textContent = 'Gram altın: ' + d.src + (cachedAt ? ` · çevrimdışı, ${hhmm(cachedAt)} verisi` : '');
 }
 
 // ---------- hava ----------
@@ -109,6 +138,8 @@ async function fetchWeather() {
 }
 async function fetchPlace({ lat, lon }) {
   const j = await getJSON(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=tr`);
+  const city = (j.principalSubdivision || j.city || '').replace(/\s+(İli|ili|Province)$/, '').trim();
+  if (city) localStorage.setItem('city', city);
   return [j.locality || j.city, j.principalSubdivision].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ');
 }
 function showWeather({ w, place, note }, cachedAt) {
@@ -141,23 +172,45 @@ async function fetchFeed(feed) {
     rank: idx,
   })).filter((n) => n.title && n.link);
 }
-async function fetchNews() {
-  const results = await Promise.allSettled(NEWS_FEEDS.map(fetchFeed));
-  const lists = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
-  if (!lists.length) throw new Error('Haber kaynaklarına ulaşılamadı.');
+function mixFeeds(lists, max) {
   // Her kaynaktan sırayla birer manşet al (kaynakların kendi manşet sırası korunur)
   const out = [], seen = new Set();
-  for (let i = 0; out.length < MAX_NEWS && i < 10; i++) {
+  for (let i = 0; out.length < max && i < 10; i++) {
     for (const l of lists) {
       const n = l[i];
-      if (n && !seen.has(n.title) && out.length < MAX_NEWS) { seen.add(n.title); out.push(n); }
+      if (n && !seen.has(n.title) && out.length < max) { seen.add(n.title); out.push(n); }
     }
   }
   return out;
 }
-function showNews(items, cachedAt) {
-  const ol = $('news');
+async function fetchMynet() {
+  for (const url of MYNET_FEEDS) {
+    try {
+      const items = await fetchFeed({ name: 'Mynet', url });
+      if (items.length) return items;
+    } catch (_) { /* sıradaki adresi dene */ }
+  }
+  throw new Error('Mynet');
+}
+async function fetchNews() {
+  const [tr, ...world] = await Promise.allSettled([fetchMynet(), ...WORLD_FEEDS.map(fetchFeed)]);
+  const worldLists = world.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  const res = {
+    tr: tr.status === 'fulfilled' ? tr.value.slice(0, MAX_TR_NEWS) : [],
+    world: mixFeeds(worldLists, MAX_WORLD_NEWS),
+  };
+  if (!res.tr.length && !res.world.length) throw new Error('Haber kaynaklarına ulaşılamadı.');
+  // Bir taraf boş gelirse önbellekteki o tarafı koru
+  const old = load('news')?.v;
+  if (old && !Array.isArray(old)) {
+    if (!res.tr.length) res.tr = old.tr || [];
+    if (!res.world.length) res.world = old.world || [];
+  }
+  return res;
+}
+function renderNewsList(ol, items, emptyMsg) {
   ol.innerHTML = '';
+  if (!items.length) { ol.innerHTML = `<li class="muted">${emptyMsg}</li>`; return; }
   for (const n of items) {
     const li = document.createElement('li');
     const a = document.createElement('a');
@@ -171,9 +224,68 @@ function showNews(items, cachedAt) {
     li.append(a, s);
     ol.append(li);
   }
+}
+function showNews(data, cachedAt) {
+  if (Array.isArray(data)) data = { tr: data, world: [] }; // eski önbellek biçimi
+  renderNewsList($('news'), data.tr || [], 'Mynet haberleri alınamadı.');
+  renderNewsList($('world-news'), data.world || [], 'Dünya haberleri alınamadı.');
   $('news-msg').textContent = cachedAt ? `Çevrimdışı, ${hhmm(cachedAt)} verisi` : '';
 }
 
+// ---------- şehirdeki etkinlikler ----------
+const EVENT_CATS = { SPORT: '⚽ Spor', ART: '🎨 Sanat', THEATRE: '🎭 Tiyatro', MUSIC: '🎵 Konser' };
+const MAX_EVENTS = 8;
+async function fetchEvents() {
+  const city = localStorage.getItem('city');
+  if (!city) throw new Error('Şehir bilinmiyor; konum alınınca etkinlikler gelecek.');
+  const q = new URLSearchParams({ q: '*:*', start: '0', rows: '300', wt: 'json', sort: 'start asc' });
+  q.append('fq', 'start:[NOW TO NOW+7DAY]');
+  q.append('fq', `city:"${city}"`);
+  const j = await getJSON('https://www.biletix.com/solr/tr/select/?' + q.toString());
+  const docs = (j.response?.docs || []).filter((d) => EVENT_CATS[d.category]);
+  // Aynı etkinliğin farklı seanslarını birleştir, kategorileri dengeli dağıt
+  const byCat = {}, seen = new Set();
+  for (const d of docs) {
+    const key = (d.name || '').toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    (byCat[d.category] = byCat[d.category] || []).push({
+      name: d.name, venue: d.venue || '', start: Date.parse(d.start) || 0,
+      cat: d.category, url: `https://www.biletix.com/etkinlik/${d.eventid}/TURKIYE/tr`,
+    });
+  }
+  const order = ['SPORT', 'ART', 'THEATRE', 'MUSIC'];
+  const out = [];
+  for (let i = 0; out.length < MAX_EVENTS && i < 50; i++) {
+    for (const c of order) {
+      const e = byCat[c]?.[i];
+      if (e && out.length < MAX_EVENTS) out.push(e);
+    }
+  }
+  out.sort((a, b) => a.start - b.start);
+  return { city, items: out };
+}
+function showEvents(d, cachedAt) {
+  $('events-city').textContent = d.city ? '· ' + d.city : '';
+  const ol = $('events');
+  ol.innerHTML = '';
+  if (!d.items.length) ol.innerHTML = '<li class="muted">Önümüzdeki 7 günde etkinlik bulunamadı.</li>';
+  for (const e of d.items) {
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.href = e.url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = e.name;
+    const s = document.createElement('span');
+    s.className = 'src';
+    const when = e.start ? new Date(e.start).toLocaleString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+    s.textContent = [EVENT_CATS[e.cat], when, e.venue].filter(Boolean).join(' · ');
+    li.append(a, s);
+    ol.append(li);
+  }
+  $('events-msg').textContent = 'Kaynak: Biletix' + (cachedAt ? ` · çevrimdışı, ${hhmm(cachedAt)} verisi` : '');
+}
 
 // ---------- vizyondaki filmler ----------
 const MAX_MOVIES = 5;
@@ -403,7 +515,9 @@ async function refresh() {
   $('today').textContent = new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   await Promise.all([
     section('rates', fetchRates, showRates, 'rate-src'),
-    section('weather', fetchWeather, showWeather, 'weather-msg'),
+    section('gold', fetchGold, showGold, 'gold-src'),
+    section('weather', fetchWeather, showWeather, 'weather-msg')
+      .then(() => section('events', fetchEvents, showEvents, 'events-msg')),
     section('news', fetchNews, showNews, 'news-msg'),
     section('movies', fetchMovies, showMovies, 'movies-msg'),
     section('books', fetchBooks, showBooks, 'books-msg'),
@@ -418,6 +532,8 @@ function showCached() {
   const r = load('rates'); if (r) showRates(r.v, r.t);
   const w = load('weather'); if (w) showWeather(w.v, w.t);
   const n = load('news'); if (n) showNews(n.v, n.t);
+  const g = load('gold'); if (g) showGold(g.v, g.t);
+  const ev = load('events'); if (ev) showEvents(ev.v, ev.t);
   const m = load('movies'); if (m) showMovies(m.v, m.t);
   const b = load('books'); if (b) showBooks(b.v, b.t);
 }

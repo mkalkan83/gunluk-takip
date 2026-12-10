@@ -54,3 +54,6 @@ h2 { margin: 0 0 10px; font-size: 1rem; font-weight: 600; }
 .imdb { flex: none; background: #f5c518; color: #000; font-weight: 700; border-radius: 6px;
   padding: 4px 8px; font-size: .85rem; text-align: center; min-width: 54px; }
 .imdb small { display: block; font-size: .6rem; font-weight: 600; }
+.rate.wide { grid-column: 1 / -1; }
+.value.gold { color: #e0b43a; }
+.sub-h { margin-top: 16px; }
