@@ -287,6 +287,67 @@ function showMovies(items, cachedAt) {
   $('movies-msg').textContent = 'Kaynak: Beyazperde, IMDb' + (cachedAt ? ` · çevrimdışı, ${hhmm(cachedAt)} verisi` : '');
 }
 
+
+// ---------- yeni çıkan kitaplar ----------
+const MAX_BOOKS = 5;
+const DR = 'https://www.dr.com.tr';
+const slugToTitle = (slug) => slug.split('-').map((w) => w.charAt(0).toLocaleUpperCase('tr-TR') + w.slice(1)).join(' ');
+
+async function fetchBooks() {
+  const doc = parseHTML(await getText(DR + '/kategori_/kitap/en-yeniler/10001/3', BROWSER_HEADERS));
+  const out = [], seen = new Set();
+  for (const a of doc.querySelectorAll('a[href*="urunno="]')) {
+    const href = a.getAttribute('href') || '';
+    const m = href.match(/\/kitap\/([^/]+)\/([^/]+)\/.*urunno=(\w+)/);
+    if (!m || seen.has(m[3])) continue;
+    // Kutu/set gibi aynı kitabın farklı baskılarını atla
+    const base = m[1].replace(/-(tek-kitaplik-)?kutu.*$/, '');
+    if (seen.has('t:' + base)) continue;
+    seen.add(m[3]); seen.add('t:' + base);
+    const card = a.closest('[class*="product"], li, article') || a.parentElement;
+    const img = card?.querySelector('img');
+    const poster = img && (img.getAttribute('data-src') || img.getAttribute('src'));
+    const txt = (sel) => card?.querySelector(sel)?.textContent.replace(/\s+/g, ' ').trim() || '';
+    const title = (a.textContent.replace(/\s+/g, ' ').trim()) || img?.getAttribute('alt') || slugToTitle(m[1]);
+    out.push({
+      title: title.length > 2 ? title : slugToTitle(m[1]),
+      author: txt('a[href*="/yazar/"], [class*="author"], [class*="who"]') || slugToTitle(m[2]),
+      publisher: txt('a[href*="/yayinevi/"], [class*="publisher"]'),
+      poster: poster && !poster.startsWith('data:') ? new URL(poster, DR).href : '',
+      url: new URL(href, DR).href,
+    });
+    if (out.length >= MAX_BOOKS) break;
+  }
+  if (!out.length) throw new Error('Kitap listesi okunamadı.');
+  return out;
+}
+
+function showBooks(items, cachedAt) {
+  const ol = $('books');
+  ol.innerHTML = '';
+  for (const b of items) {
+    const li = document.createElement('li');
+    const img = document.createElement('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    if (b.poster) img.src = b.poster;
+    const info = document.createElement('div');
+    info.className = 'info';
+    const a = document.createElement('a');
+    a.href = b.url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = b.title;
+    const sub = document.createElement('span');
+    sub.className = 'sub';
+    sub.textContent = [b.author, b.publisher].filter(Boolean).join(' · ');
+    info.append(a, sub);
+    li.append(img, info);
+    ol.append(li);
+  }
+  $('books-msg').textContent = 'Kaynak: D&R yeni çıkanlar' + (cachedAt ? ` · çevrimdışı, ${hhmm(cachedAt)} verisi` : '');
+}
+
 // ---------- ekran rengi ----------
 const THEMES = {
   gece:    { name: 'Gece',    bg: '#0f1419', card: '#1a222c', card2: '#222c38', text: '#e8edf2', muted: '#8a97a6', accent: '#4fa3ff' },
@@ -345,6 +406,7 @@ async function refresh() {
     section('weather', fetchWeather, showWeather, 'weather-msg'),
     section('news', fetchNews, showNews, 'news-msg'),
     section('movies', fetchMovies, showMovies, 'movies-msg'),
+    section('books', fetchBooks, showBooks, 'books-msg'),
   ]);
   $('updated').textContent = 'Son güncelleme: ' + hhmm(Date.now());
   $('refresh').classList.remove('spin');
@@ -357,6 +419,7 @@ function showCached() {
   const w = load('weather'); if (w) showWeather(w.v, w.t);
   const n = load('news'); if (n) showNews(n.v, n.t);
   const m = load('movies'); if (m) showMovies(m.v, m.t);
+  const b = load('books'); if (b) showBooks(b.v, b.t);
 }
 
 // Aşağı çekerek yenileme
