@@ -57,3 +57,7 @@ h2 { margin: 0 0 10px; font-size: 1rem; font-weight: 600; }
 .rate.wide { grid-column: 1 / -1; }
 .value.gold { color: #e0b43a; }
 .sub-h { margin-top: 16px; }
+.recipe-title { font-size: 1.3rem; font-weight: 700; margin-bottom: 10px; }
+.recipe-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.recipe-links a { background: var(--accent); color: #fff; text-decoration: none; border-radius: 999px;
+  padding: 6px 14px; font-size: .85rem; font-weight: 600; }

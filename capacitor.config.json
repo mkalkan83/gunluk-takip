@@ -3,6 +3,7 @@
   "appName": "Günlük Takip",
   "webDir": "www",
   "plugins": {
-    "CapacitorHttp": { "enabled": true }
+    "CapacitorHttp": { "enabled": true },
+    "CapacitorCookies": { "enabled": true }
   }
 }
