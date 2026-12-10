@@ -1,0 +1,39 @@
+:root {
+  --bg: #0f1419; --card: #1a222c; --text: #e8edf2; --muted: #8a97a6;
+  --accent: #4fa3ff; --warm: #ff9a5a; --cool: #6cc4ff;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px);
+  max-width: 640px; margin: 0 auto; transition: transform .2s; }
+header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+h1 { margin: 0; font-size: 1.5rem; }
+h2 { margin: 0 0 10px; font-size: 1rem; font-weight: 600; }
+.muted { color: var(--muted); font-weight: 400; }
+.small { font-size: .8rem; margin: 8px 0 0; }
+.center { text-align: center; }
+#refresh { background: var(--card); color: var(--text); border: 0; border-radius: 50%;
+  width: 44px; height: 44px; font-size: 1.4rem; }
+#refresh.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+.rates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.rate { display: flex; flex-direction: column; }
+.rate .label { color: var(--muted); font-size: .85rem; }
+.rate .value { font-size: 1.8rem; font-weight: 700; }
+.now { font-size: .95rem; margin-bottom: 10px; }
+.now b { font-size: 1.6rem; }
+.days { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.day { background: #222c38; border-radius: 12px; padding: 10px; }
+.day .t { font-size: .85rem; color: var(--muted); }
+.day .icon { font-size: 1.6rem; }
+.day .hi { color: var(--warm); font-size: 1.3rem; font-weight: 700; }
+.day .lo { color: var(--cool); font-size: 1.1rem; }
+.day .desc { font-size: .8rem; color: var(--muted); }
+.news { margin: 0; padding-left: 20px; }
+.news li { margin-bottom: 10px; line-height: 1.35; }
+.news a { color: var(--text); text-decoration: none; }
+.news .src { color: var(--muted); font-size: .75rem; display: block; }
+.pull { position: fixed; top: 0; left: 0; right: 0; text-align: center; padding: 10px;
+  color: var(--accent); opacity: 0; transition: opacity .2s; pointer-events: none; }

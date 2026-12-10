@@ -1,0 +1,8 @@
+{
+  "appId": "com.mk.gunluktakip",
+  "appName": "Günlük Takip",
+  "webDir": "www",
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  }
+}

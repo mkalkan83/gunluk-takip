@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Günlük Takip</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="pull" class="pull">Yenilemek için bırakın</div>
+  <main id="app">
+    <header>
+      <div>
+        <h1>Günlük Takip</h1>
+        <p id="today" class="muted"></p>
+      </div>
+      <button id="refresh" aria-label="Yenile">⟳</button>
+    </header>
+
+    <section class="card">
+      <h2>Döviz</h2>
+      <div class="rates">
+        <div class="rate"><span class="label">USD / TRY</span><span id="usd" class="value">–</span></div>
+        <div class="rate"><span class="label">EUR / TRY</span><span id="eur" class="value">–</span></div>
+      </div>
+      <p id="rate-src" class="muted small"></p>
+    </section>
+
+    <section class="card">
+      <h2>Hava <span id="place" class="muted"></span></h2>
+      <div id="now" class="now"></div>
+      <div class="days">
+        <div class="day" id="d0"></div>
+        <div class="day" id="d1"></div>
+      </div>
+      <p id="weather-msg" class="muted small"></p>
+    </section>
+
+    <section class="card">
+      <h2>Günün Manşetleri</h2>
+      <ol id="news" class="news"></ol>
+      <p id="news-msg" class="muted small"></p>
+    </section>
+
+    <p id="updated" class="muted small center"></p>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
