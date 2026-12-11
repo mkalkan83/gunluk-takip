@@ -9,8 +9,8 @@ USD/TRY, EUR/TRY, bulunduğunuz yerde bugün ve yarının sıcaklığı ve gün�
 - Etkinlikler: Biletix, bulunulan şehirde 7 gün içindeki spor, sanat, tiyatro ve konserler
 - Filmler: Beyazperde vizyon listesi, IMDb puanı
 - Kitaplar: D&R yeni çıkanlar
-- Comfort food: Google Trends, son 10 günde Türkiye'de en çok aranan "tarifi" sorgusu
-- Popüler tarifler: Nefis Yemek Tarifleri; günün tarifi: uygulamadaki 14 comfort food tarifi
+- Ekşi Sözlük: gündemdeki 5 başlık ve en beğenilen entry'leri
+- X (Twitter): Türkiye gündemindeki 5 konu (trends24.in, yedek getdaytrends.com)
 - Ekran rengi: 🎨 düğmesinden 7 tema
 
 `main` dalına her push'ta GitHub Actions debug APK derler. APK, Actions çalıştırmasının "Artifacts" bölümünde `gunluk-takip-apk` adıyla bulunur.

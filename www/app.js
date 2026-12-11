@@ -466,130 +466,104 @@ function showBooks(items, cachedAt) {
 }
 
 
-// ---------- comfort food tarifi (Google Trends) ----------
-const COMFORT = ['çorba', 'corba', 'makarna', 'mantı', 'manti', 'börek', 'borek', 'pilav', 'köfte', 'kofte', 'kek', 'kurabiye',
-  'sütlaç', 'sutlac', 'poğaça', 'pogaca', 'menemen', 'fasulye', 'karnıyarık', 'mercimek', 'lazanya', 'pizza', 'brownie',
-  'sufle', 'keşkül', 'helva', 'gözleme', 'pişi', 'tarhana', 'puding', 'muhallebi', 'kazandibi', 'revani', 'tatlı', 'tatli',
-  'güveç', 'kavurma', 'yahni', 'dolma', 'sarma', 'patates', 'krep', 'pankek', 'waffle', 'kumpir', 'hamburger', 'tost',
-  'lahmacun', 'pide', 'baklava', 'şekerpare', 'kadayıf', 'aşure', 'salep', 'kokoreç', 'cheesecake', 'tiramisu', 'cookie'];
-const TRENDS = 'https://trends.google.com/trends/api';
-const trendsJSON = async (url) => JSON.parse((await getText(url, BROWSER_HEADERS)).replace(/^\)\]\}',?\s*/, ''));
-const ymd = (d) => d.toISOString().slice(0, 10);
 
-async function fetchRecipe() {
-  const c = load('recipe'), last = +localStorage.getItem('recipe-fetched') || 0;
-  if (c && Date.now() - last < 6 * 3600 * 1000) return c.v; // Google'ı yormamak için 6 saat önbellek
-  await getText('https://trends.google.com/?geo=TR', BROWSER_HEADERS).catch(() => {}); // çerez al
-  const end = new Date(), start = new Date(Date.now() - 10 * 864e5);
-  const req = { comparisonItem: [{ keyword: 'tarifi', geo: 'TR', time: `${ymd(start)} ${ymd(end)}` }], category: 0, property: '' };
-  const ex = await trendsJSON(`${TRENDS}/explore?hl=tr&tz=-180&req=${encodeURIComponent(JSON.stringify(req))}`);
-  const w = (ex.widgets || []).find((x) => x.id === 'RELATED_QUERIES');
-  if (!w) throw new Error('Google Trends yanıt vermedi.');
-  const rel = await trendsJSON(`${TRENDS}/widgetdata/relatedsearches?hl=tr&tz=-180&req=${encodeURIComponent(JSON.stringify(w.request))}&token=${encodeURIComponent(w.token)}`);
-  const top = (rel.default?.rankedList?.[0]?.rankedKeyword || []).map((k) => ({ q: k.query, v: k.value }));
-  if (!top.length) throw new Error('Tarif sorgusu bulunamadı.');
-  const isComfort = (q) => COMFORT.some((k) => q.toLocaleLowerCase('tr-TR').includes(k));
-  const pick = top.find((k) => isComfort(k.q)) || top[0];
-  localStorage.setItem('recipe-fetched', String(Date.now()));
-  return { pick, top: top.slice(0, 5), range: `${start.toLocaleDateString('tr-TR')} – ${end.toLocaleDateString('tr-TR')}` };
-}
-function showRecipe(d, cachedAt) {
-  const name = d.pick.q.replace(/\s*tarifi\s*/i, ' ').trim();
-  const title = name.charAt(0).toLocaleUpperCase('tr-TR') + name.slice(1);
-  const enc = encodeURIComponent(d.pick.q);
-  $('recipe').innerHTML = '';
-  const h = document.createElement('div');
-  h.className = 'recipe-title';
-  h.textContent = '🍲 ' + title;
-  const links = document.createElement('div');
-  links.className = 'recipe-links';
-  for (const [label, url] of [
-    ['Tarifi aç', `https://www.nefisyemektarifleri.com/ara/?s=${encodeURIComponent(name)}`],
-    ['Videolu tarif', `https://www.youtube.com/results?search_query=${enc}`],
-    ['Google', `https://www.google.com/search?q=${enc}`],
-  ]) {
-    const a = document.createElement('a');
-    a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = label;
-    links.append(a);
+// ---------- Ekşi Sözlük ----------
+const EKSI = 'https://eksisozluk.com';
+const MAX_SOCIAL = 5;
+async function fetchEksi() {
+  const doc = parseHTML(await getText(EKSI + '/basliklar/gundem', BROWSER_HEADERS));
+  const topics = [];
+  for (const a of doc.querySelectorAll('ul.topic-list li a[href], .topic-list a[href]')) {
+    const href = a.getAttribute('href') || '';
+    if (!/--\d+/.test(href)) continue;
+    const count = a.querySelector('small')?.textContent.trim() || '';
+    const title = [...a.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
+    if (!title) continue;
+    topics.push({ title, count, path: href.split('?')[0] });
+    if (topics.length >= MAX_SOCIAL) break;
   }
-  const others = document.createElement('p');
-  others.className = 'muted small';
-  others.textContent = 'Diğer çok arananlar: ' + d.top.filter((k) => k.q !== d.pick.q).map((k) => k.q).join(', ');
-  $('recipe').append(h, links, others);
-  $('recipe-msg').textContent = `Kaynak: Google Trends, Türkiye, ${d.range}` + (cachedAt ? ` · çevrimdışı, ${hhmm(cachedAt)} verisi` : '');
+  if (!topics.length) throw new Error('Ekşi Sözlük gündemi okunamadı.');
+  // Her başlığın en beğenilen (şükela) entry'sini al
+  await Promise.all(topics.map(async (t) => {
+    t.url = EKSI + t.path + '?a=nice';
+    try {
+      const d = parseHTML(await getText(t.url, BROWSER_HEADERS));
+      const li = d.querySelector('#entry-item-list li, #entry-item-list > *');
+      const c = li?.querySelector('.content');
+      if (c) {
+        t.entry = c.textContent.replace(/\s+/g, ' ').trim().slice(0, 400);
+        t.author = li.getAttribute('data-author') || li.querySelector('.entry-author')?.textContent.trim() || '';
+        t.fav = li.getAttribute('data-favorite-count') || '';
+        const id = li.getAttribute('data-id');
+        if (id) t.url = `${EKSI}/entry/${id}`;
+      }
+    } catch (_) { /* entry olmadan başlığı göster */ }
+  }));
+  return topics;
+}
+function showEksi(items, cachedAt) {
+  const ol = $('eksi');
+  ol.innerHTML = '';
+  for (const t of items) {
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.href = t.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = t.title;
+    li.append(a);
+    if (t.entry) {
+      const p = document.createElement('p');
+      p.className = 'entry';
+      p.textContent = t.entry;
+      li.append(p);
+    }
+    const s = document.createElement('span');
+    s.className = 'src';
+    s.textContent = [t.author, t.fav ? `❤ ${t.fav}` : '', t.count ? `${t.count} yeni entry` : ''].filter(Boolean).join(' · ');
+    li.append(s);
+    ol.append(li);
+  }
+  $('eksi-msg').textContent = cachedAt ? `Çevrimdışı, ${hhmm(cachedAt)} verisi` : '';
 }
 
-
-// ---------- popüler tarifler (Nefis Yemek Tarifleri) ----------
-const NYT = 'https://www.nefisyemektarifleri.com';
-async function fetchPopular() {
-  const doc = parseHTML(await getText(NYT + '/', BROWSER_HEADERS));
-  const isRecipe = (href) => {
-    try {
-      const u = new URL(href, NYT);
-      return u.hostname.endsWith('nefisyemektarifleri.com') &&
-        /^\/[a-z0-9-]{8,}\/?$/.test(u.pathname) && !/(kategori|uye|ara|etiket|video|blog|iletisim|hakkimizda|gizlilik|tarif-ekle)/.test(u.pathname);
-    } catch { return false; }
-  };
-  const collect = (root) => {
+// ---------- X (Twitter) Türkiye gündemi ----------
+async function fetchXTrends() {
+  const fromDoc = (doc, sel) => {
     const out = [], seen = new Set();
-    for (const a of root.querySelectorAll('a[href]')) {
-      const href = new URL(a.getAttribute('href'), NYT).href.split('?')[0];
-      if (!isRecipe(href) || seen.has(href)) continue;
-      const title = (a.getAttribute('title') || a.textContent || a.querySelector('img')?.alt || '').replace(/\s+/g, ' ').trim();
-      if (title.length < 4) continue;
-      seen.add(href);
-      out.push({ title, url: href });
+    for (const a of doc.querySelectorAll(sel)) {
+      const name = a.textContent.replace(/\s+/g, ' ').trim();
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      const row = a.closest('tr, li');
+      const vol = row?.querySelector('.small, .tweet-count, [class*="count"]')?.textContent.replace(/\s+/g, ' ').trim() || '';
+      out.push({ name, vol });
+      if (out.length >= MAX_SOCIAL) break;
     }
     return out;
   };
-  // "Popüler" ya da "En çok" başlıklı bölümü bul
-  let items = [];
-  for (const h of doc.querySelectorAll('h1, h2, h3, h4, .title, [class*="title"]')) {
-    if (!/popüler|en çok|en cok|trend/i.test(h.textContent)) continue;
-    let box = h.parentElement;
-    for (let i = 0; i < 3 && box && collect(box).length < 3; i++) box = box.parentElement;
-    if (box) items = collect(box);
-    if (items.length >= 3) break;
+  const sources = [
+    { name: 'trends24.in', url: 'https://trends24.in/turkey/', sel: '.trend-card__list li a, ol.trend-card__list a' },
+    { name: 'getdaytrends.com', url: 'https://getdaytrends.com/turkey/', sel: 'table td.main a, table a[href*="/trend/"]' },
+  ];
+  for (const src of sources) {
+    try {
+      const items = fromDoc(parseHTML(await getText(src.url, BROWSER_HEADERS)), src.sel);
+      if (items.length) return { src: src.name, items };
+    } catch (_) { /* sıradaki kaynak */ }
   }
-  if (items.length < 3) items = collect(doc);
-  if (!items.length) throw new Error('Popüler tarifler okunamadı.');
-  return items.slice(0, 5);
+  throw new Error('X gündemi alınamadı.');
 }
-function showPopular(items, cachedAt) {
-  const ol = $('popular');
+function showXTrends(d, cachedAt) {
+  const ol = $('xtrends');
   ol.innerHTML = '';
-  for (const r of items) {
+  for (const t of d.items) {
     const li = document.createElement('li');
     const a = document.createElement('a');
-    a.href = r.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = r.title;
+    a.href = `https://x.com/search?q=${encodeURIComponent(t.name)}&f=top`;
+    a.target = '_blank'; a.rel = 'noopener'; a.textContent = t.name;
     li.append(a);
+    if (t.vol) { const s = document.createElement('span'); s.className = 'src'; s.textContent = t.vol; li.append(s); }
     ol.append(li);
   }
-  $('popular-msg').textContent = cachedAt ? `Çevrimdışı, ${hhmm(cachedAt)} verisi` : '';
-}
-
-// ---------- günün tarifi ----------
-function showDaily() {
-  const day = Math.floor((Date.now() + 3 * 3600 * 1000) / 864e5); // Türkiye saatine göre gün
-  const r = DAILY_RECIPES[day % DAILY_RECIPES.length];
-  const box = $('daily');
-  box.className = 'daily';
-  box.innerHTML = '';
-  const t = document.createElement('div');
-  t.className = 'daily-title';
-  t.textContent = '🍽️ ' + r.name;
-  const tm = document.createElement('span');
-  tm.className = 'muted small';
-  tm.textContent = ' · ' + r.time;
-  t.append(tm);
-  const ul = document.createElement('ul');
-  r.ing.forEach((x) => { const li = document.createElement('li'); li.textContent = x; ul.append(li); });
-  const ol = document.createElement('ol');
-  r.steps.forEach((x) => { const li = document.createElement('li'); li.textContent = x; ol.append(li); });
-  const b1 = document.createElement('b'); b1.textContent = 'Malzemeler';
-  const b2 = document.createElement('b'); b2.textContent = 'Yapılışı';
-  box.append(t, b1, ul, b2, ol);
+  $('x-msg').textContent = `Kaynak: ${d.src} · dokununca X'te en popüler gönderiler açılır` + (cachedAt ? ` · çevrimdışı, ${hhmm(cachedAt)} verisi` : '');
 }
 
 // ---------- ekran rengi ----------
@@ -653,9 +627,8 @@ async function refresh() {
     section('news', fetchNews, showNews, 'news-msg'),
     section('movies', fetchMovies, showMovies, 'movies-msg'),
     section('books', fetchBooks, showBooks, 'books-msg'),
-    section('recipe', fetchRecipe, showRecipe, 'recipe-msg'),
-    section('popular', fetchPopular, showPopular, 'popular-msg'),
-    Promise.resolve().then(showDaily),
+    section('eksi', fetchEksi, showEksi, 'eksi-msg'),
+    section('xtrends', fetchXTrends, showXTrends, 'x-msg'),
   ]);
   $('updated').textContent = 'Son güncelleme: ' + hhmm(Date.now());
   $('refresh').classList.remove('spin');
@@ -671,9 +644,8 @@ function showCached() {
   const ev = load('events'); if (ev) showEvents(ev.v, ev.t);
   const m = load('movies'); if (m) showMovies(m.v, m.t);
   const b = load('books'); if (b) showBooks(b.v, b.t);
-  const rc = load('recipe'); if (rc) showRecipe(rc.v, rc.t);
-  const pp = load('popular'); if (pp) showPopular(pp.v, pp.t);
-  showDaily();
+  const ek = load('eksi'); if (ek) showEksi(ek.v, ek.t);
+  const xt = load('xtrends'); if (xt) showXTrends(xt.v, xt.t);
 }
 
 // Aşağı çekerek yenileme
