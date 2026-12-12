@@ -5,12 +5,8 @@ USD/TRY, EUR/TRY, bulunduğunuz yerde bugün ve yarının sıcaklığı ve gün�
 - Kur: TCMB günlük kurları (yedek: open.er-api.com)
 - Gram altın: Truncgil Finans (yedek: gold-api.com ons fiyatından hesap)
 - Hava: Open-Meteo, konum adı: BigDataCloud
-- Haber: Türkiye için Mynet; dünya için BBC World, The Guardian, Al Jazeera, DW
-- Etkinlikler: Biletix, bulunulan şehirde 7 gün içindeki spor, sanat, tiyatro ve konserler
+- Haber: Türkiye için Mynet; Galatasaray için Google Haberler (son 2 gün, en fazla 3); dünya için BBC World, The Guardian, Al Jazeera, DW
 - Filmler: Beyazperde vizyon listesi, IMDb puanı
-- Kitaplar: D&R yeni çıkanlar
-- Ekşi Sözlük: gündemdeki 5 başlık ve en beğenilen entry'leri
-- X (Twitter): Türkiye gündemindeki 5 konu (trends24.in, yedek getdaytrends.com)
 - Ekran rengi: 🎨 düğmesinden 7 tema
 
 `main` dalına her push'ta GitHub Actions debug APK derler. APK, Actions çalıştırmasının "Artifacts" bölümünde `gunluk-takip-apk` adıyla bulunur.

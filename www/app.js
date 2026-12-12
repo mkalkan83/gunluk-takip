@@ -16,6 +16,9 @@ const WORLD_FEEDS = [
   { name: 'Al Jazeera', url: 'https://www.aljazeera.com/xml/rss/all.xml' },
   { name: 'DW', url: 'https://rss.dw.com/rdf/rss-en-top' },
 ];
+// Galatasaray haberleri: Google Haberler araması (son 2 gün)
+const GS_FEED = 'https://news.google.com/rss/search?q=' + encodeURIComponent('Galatasaray futbol when:2d') + '&hl=tr&gl=TR&ceid=TR:tr';
+const MAX_GS_NEWS = 3;
 const MAX_TR_NEWS = 5;
 const MAX_WORLD_NEWS = 5;
 
@@ -138,8 +141,6 @@ async function fetchWeather() {
 }
 async function fetchPlace({ lat, lon }) {
   const j = await getJSON(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=tr`);
-  const city = (j.principalSubdivision || j.city || '').replace(/\s+(İli|ili|Province)$/, '').trim();
-  if (city) localStorage.setItem('city', city);
   return [j.locality || j.city, j.principalSubdivision].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ');
 }
 function showWeather({ w, place, note }, cachedAt) {
@@ -192,12 +193,27 @@ async function fetchMynet() {
   }
   throw new Error('Mynet');
 }
+async function fetchGalatasaray() {
+  const items = await fetchFeed({ name: 'Google Haberler', url: GS_FEED });
+  const since = Date.now() - 2 * 864e5, seen = new Set(), out = [];
+  for (const n of items) {
+    const m = n.title.match(/^(.*)\s+-\s+([^-]+)$/); // "Başlık - Kaynak"
+    const title = m ? m[1].trim() : n.title;
+    const key = title.toLocaleLowerCase('tr-TR').slice(0, 40);
+    if ((n.date && n.date < since) || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ ...n, title, src: m ? m[2].trim() : n.src });
+    if (out.length >= MAX_GS_NEWS) break;
+  }
+  return out;
+}
 async function fetchNews() {
-  const [tr, ...world] = await Promise.allSettled([fetchMynet(), ...WORLD_FEEDS.map(fetchFeed)]);
+  const [tr, gs, ...world] = await Promise.allSettled([fetchMynet(), fetchGalatasaray(), ...WORLD_FEEDS.map(fetchFeed)]);
   const worldLists = world.filter((r) => r.status === 'fulfilled').map((r) => r.value);
   const res = {
     tr: tr.status === 'fulfilled' ? tr.value.slice(0, MAX_TR_NEWS) : [],
     world: mixFeeds(worldLists, MAX_WORLD_NEWS),
+    gs: gs.status === 'fulfilled' ? gs.value : [],
   };
   if (!res.tr.length && !res.world.length) throw new Error('Haber kaynaklarına ulaşılamadı.');
   // Bir taraf boş gelirse önbellekteki o tarafı koru
@@ -229,67 +245,10 @@ function showNews(data, cachedAt) {
   if (Array.isArray(data)) data = { tr: data, world: [] }; // eski önbellek biçimi
   renderNewsList($('news'), data.tr || [], 'Mynet haberleri alınamadı.');
   renderNewsList($('world-news'), data.world || [], 'Dünya haberleri alınamadı.');
+  const gs = data.gs || [];
+  $('gs-box').hidden = !gs.length; // önemli haber yoksa bölüm gizlenir
+  renderNewsList($('gs-news'), gs, '');
   $('news-msg').textContent = cachedAt ? `Çevrimdışı, ${hhmm(cachedAt)} verisi` : '';
-}
-
-// ---------- şehirdeki etkinlikler ----------
-const EVENT_CATS = { SPORT: '⚽ Spor', ART: '🎨 Sanat', THEATRE: '🎭 Tiyatro', MUSIC: '🎵 Konser' };
-const MAX_EVENTS = 8;
-async function fetchEvents() {
-  const city = localStorage.getItem('city');
-  if (!city) throw new Error('Şehir bilinmiyor; konum alınınca etkinlikler gelecek.');
-  const q = new URLSearchParams({ q: '*:*', start: '0', rows: '300', wt: 'json', sort: 'start asc' });
-  q.append('fq', 'start:[NOW TO NOW+7DAY]');
-  q.append('fq', `city:"${city}"`);
-  const j = await getJSON('https://www.biletix.com/solr/tr/select/?' + q.toString());
-  // Solr alanları bazen dizi olarak gelir: ilk değeri metin olarak al
-  const one = (v) => (Array.isArray(v) ? v[0] : v);
-  const str = (v) => (one(v) == null ? '' : String(one(v)));
-  const docs = (j.response?.docs || [])
-    .map((d) => ({ name: str(d.name), venue: str(d.venue), start: str(d.start), category: str(d.category).toUpperCase(), eventid: str(d.eventid) }))
-    .filter((d) => EVENT_CATS[d.category]);
-  // Aynı etkinliğin farklı seanslarını birleştir, kategorileri dengeli dağıt
-  const byCat = {}, seen = new Set();
-  for (const d of docs) {
-    const key = (d.name || '').toLowerCase();
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    (byCat[d.category] = byCat[d.category] || []).push({
-      name: d.name, venue: d.venue || '', start: Date.parse(d.start) || 0,
-      cat: d.category, url: `https://www.biletix.com/etkinlik/${d.eventid}/TURKIYE/tr`,
-    });
-  }
-  const order = ['SPORT', 'ART', 'THEATRE', 'MUSIC'];
-  const out = [];
-  for (let i = 0; out.length < MAX_EVENTS && i < 50; i++) {
-    for (const c of order) {
-      const e = byCat[c]?.[i];
-      if (e && out.length < MAX_EVENTS) out.push(e);
-    }
-  }
-  out.sort((a, b) => a.start - b.start);
-  return { city, items: out };
-}
-function showEvents(d, cachedAt) {
-  $('events-city').textContent = d.city ? '· ' + d.city : '';
-  const ol = $('events');
-  ol.innerHTML = '';
-  if (!d.items.length) ol.innerHTML = '<li class="muted">Önümüzdeki 7 günde etkinlik bulunamadı.</li>';
-  for (const e of d.items) {
-    const li = document.createElement('li');
-    const a = document.createElement('a');
-    a.href = e.url;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    a.textContent = e.name;
-    const s = document.createElement('span');
-    s.className = 'src';
-    const when = e.start ? new Date(e.start).toLocaleString('tr-TR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-    s.textContent = [EVENT_CATS[e.cat], when, e.venue].filter(Boolean).join(' · ');
-    li.append(a, s);
-    ol.append(li);
-  }
-  $('events-msg').textContent = 'Kaynak: Biletix' + (cachedAt ? ` · çevrimdışı, ${hhmm(cachedAt)} verisi` : '');
 }
 
 // ---------- vizyondaki filmler ----------
@@ -405,167 +364,6 @@ function showMovies(items, cachedAt) {
 }
 
 
-// ---------- yeni çıkan kitaplar ----------
-const MAX_BOOKS = 5;
-const DR = 'https://www.dr.com.tr';
-const slugToTitle = (slug) => slug.split('-').map((w) => w.charAt(0).toLocaleUpperCase('tr-TR') + w.slice(1)).join(' ');
-
-async function fetchBooks() {
-  const doc = parseHTML(await getText(DR + '/kategori_/kitap/en-yeniler/10001/3', BROWSER_HEADERS));
-  const out = [], seen = new Set();
-  for (const a of doc.querySelectorAll('a[href*="urunno="]')) {
-    const href = a.getAttribute('href') || '';
-    const m = href.match(/\/kitap\/([^/]+)\/([^/]+)\/.*urunno=(\w+)/);
-    if (!m || seen.has(m[3])) continue;
-    // Kutu/set gibi aynı kitabın farklı baskılarını atla
-    const base = m[1].replace(/-(tek-kitaplik-)?kutu.*$/, '');
-    if (seen.has('t:' + base)) continue;
-    seen.add(m[3]); seen.add('t:' + base);
-    const card = a.closest('[class*="product"], li, article') || a.parentElement;
-    const img = card?.querySelector('img');
-    const poster = img && (img.getAttribute('data-src') || img.getAttribute('src'));
-    const txt = (sel) => card?.querySelector(sel)?.textContent.replace(/\s+/g, ' ').trim() || '';
-    const title = (a.textContent.replace(/\s+/g, ' ').trim()) || img?.getAttribute('alt') || slugToTitle(m[1]);
-    out.push({
-      title: title.length > 2 ? title : slugToTitle(m[1]),
-      author: txt('a[href*="/yazar/"], [class*="author"], [class*="who"]') || slugToTitle(m[2]),
-      publisher: txt('a[href*="/yayinevi/"], [class*="publisher"]'),
-      poster: poster && !poster.startsWith('data:') ? new URL(poster, DR).href : '',
-      url: new URL(href, DR).href,
-    });
-    if (out.length >= MAX_BOOKS) break;
-  }
-  if (!out.length) throw new Error('Kitap listesi okunamadı.');
-  return out;
-}
-
-function showBooks(items, cachedAt) {
-  const ol = $('books');
-  ol.innerHTML = '';
-  for (const b of items) {
-    const li = document.createElement('li');
-    const img = document.createElement('img');
-    img.alt = '';
-    img.loading = 'lazy';
-    if (b.poster) img.src = b.poster;
-    const info = document.createElement('div');
-    info.className = 'info';
-    const a = document.createElement('a');
-    a.href = b.url;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    a.textContent = b.title;
-    const sub = document.createElement('span');
-    sub.className = 'sub';
-    sub.textContent = [b.author, b.publisher].filter(Boolean).join(' · ');
-    info.append(a, sub);
-    li.append(img, info);
-    ol.append(li);
-  }
-  $('books-msg').textContent = 'Kaynak: D&R yeni çıkanlar' + (cachedAt ? ` · çevrimdışı, ${hhmm(cachedAt)} verisi` : '');
-}
-
-
-
-// ---------- Ekşi Sözlük ----------
-const EKSI = 'https://eksisozluk.com';
-const MAX_SOCIAL = 5;
-async function fetchEksi() {
-  const doc = parseHTML(await getText(EKSI + '/basliklar/gundem', BROWSER_HEADERS));
-  const topics = [];
-  for (const a of doc.querySelectorAll('ul.topic-list li a[href], .topic-list a[href]')) {
-    const href = a.getAttribute('href') || '';
-    if (!/--\d+/.test(href)) continue;
-    const count = a.querySelector('small')?.textContent.trim() || '';
-    const title = [...a.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
-    if (!title) continue;
-    topics.push({ title, count, path: href.split('?')[0] });
-    if (topics.length >= MAX_SOCIAL) break;
-  }
-  if (!topics.length) throw new Error('Ekşi Sözlük gündemi okunamadı.');
-  // Her başlığın en beğenilen (şükela) entry'sini al
-  await Promise.all(topics.map(async (t) => {
-    t.url = EKSI + t.path + '?a=nice';
-    try {
-      const d = parseHTML(await getText(t.url, BROWSER_HEADERS));
-      const li = d.querySelector('#entry-item-list li, #entry-item-list > *');
-      const c = li?.querySelector('.content');
-      if (c) {
-        t.entry = c.textContent.replace(/\s+/g, ' ').trim().slice(0, 400);
-        t.author = li.getAttribute('data-author') || li.querySelector('.entry-author')?.textContent.trim() || '';
-        t.fav = li.getAttribute('data-favorite-count') || '';
-        const id = li.getAttribute('data-id');
-        if (id) t.url = `${EKSI}/entry/${id}`;
-      }
-    } catch (_) { /* entry olmadan başlığı göster */ }
-  }));
-  return topics;
-}
-function showEksi(items, cachedAt) {
-  const ol = $('eksi');
-  ol.innerHTML = '';
-  for (const t of items) {
-    const li = document.createElement('li');
-    const a = document.createElement('a');
-    a.href = t.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = t.title;
-    li.append(a);
-    if (t.entry) {
-      const p = document.createElement('p');
-      p.className = 'entry';
-      p.textContent = t.entry;
-      li.append(p);
-    }
-    const s = document.createElement('span');
-    s.className = 'src';
-    s.textContent = [t.author, t.fav ? `❤ ${t.fav}` : '', t.count ? `${t.count} yeni entry` : ''].filter(Boolean).join(' · ');
-    li.append(s);
-    ol.append(li);
-  }
-  $('eksi-msg').textContent = cachedAt ? `Çevrimdışı, ${hhmm(cachedAt)} verisi` : '';
-}
-
-// ---------- X (Twitter) Türkiye gündemi ----------
-async function fetchXTrends() {
-  const fromDoc = (doc, sel) => {
-    const out = [], seen = new Set();
-    for (const a of doc.querySelectorAll(sel)) {
-      const name = a.textContent.replace(/\s+/g, ' ').trim();
-      if (!name || seen.has(name)) continue;
-      seen.add(name);
-      const row = a.closest('tr, li');
-      const vol = row?.querySelector('.small, .tweet-count, [class*="count"]')?.textContent.replace(/\s+/g, ' ').trim() || '';
-      out.push({ name, vol });
-      if (out.length >= MAX_SOCIAL) break;
-    }
-    return out;
-  };
-  const sources = [
-    { name: 'trends24.in', url: 'https://trends24.in/turkey/', sel: '.trend-card__list li a, ol.trend-card__list a' },
-    { name: 'getdaytrends.com', url: 'https://getdaytrends.com/turkey/', sel: 'table td.main a, table a[href*="/trend/"]' },
-  ];
-  for (const src of sources) {
-    try {
-      const items = fromDoc(parseHTML(await getText(src.url, BROWSER_HEADERS)), src.sel);
-      if (items.length) return { src: src.name, items };
-    } catch (_) { /* sıradaki kaynak */ }
-  }
-  throw new Error('X gündemi alınamadı.');
-}
-function showXTrends(d, cachedAt) {
-  const ol = $('xtrends');
-  ol.innerHTML = '';
-  for (const t of d.items) {
-    const li = document.createElement('li');
-    const a = document.createElement('a');
-    a.href = `https://x.com/search?q=${encodeURIComponent(t.name)}&f=top`;
-    a.target = '_blank'; a.rel = 'noopener'; a.textContent = t.name;
-    li.append(a);
-    if (t.vol) { const s = document.createElement('span'); s.className = 'src'; s.textContent = t.vol; li.append(s); }
-    ol.append(li);
-  }
-  $('x-msg').textContent = `Kaynak: ${d.src} · dokununca X'te en popüler gönderiler açılır` + (cachedAt ? ` · çevrimdışı, ${hhmm(cachedAt)} verisi` : '');
-}
-
 // ---------- ekran rengi ----------
 const THEMES = {
   gece:    { name: 'Gece',    bg: '#0f1419', card: '#1a222c', card2: '#222c38', text: '#e8edf2', muted: '#8a97a6', accent: '#4fa3ff' },
@@ -622,13 +420,9 @@ async function refresh() {
   await Promise.all([
     section('rates', fetchRates, showRates, 'rate-src'),
     section('gold', fetchGold, showGold, 'gold-src'),
-    section('weather', fetchWeather, showWeather, 'weather-msg')
-      .then(() => section('events', fetchEvents, showEvents, 'events-msg')),
+    section('weather', fetchWeather, showWeather, 'weather-msg'),
     section('news', fetchNews, showNews, 'news-msg'),
     section('movies', fetchMovies, showMovies, 'movies-msg'),
-    section('books', fetchBooks, showBooks, 'books-msg'),
-    section('eksi', fetchEksi, showEksi, 'eksi-msg'),
-    section('xtrends', fetchXTrends, showXTrends, 'x-msg'),
   ]);
   $('updated').textContent = 'Son güncelleme: ' + hhmm(Date.now());
   $('refresh').classList.remove('spin');
@@ -641,11 +435,7 @@ function showCached() {
   const w = load('weather'); if (w) showWeather(w.v, w.t);
   const n = load('news'); if (n) showNews(n.v, n.t);
   const g = load('gold'); if (g) showGold(g.v, g.t);
-  const ev = load('events'); if (ev) showEvents(ev.v, ev.t);
   const m = load('movies'); if (m) showMovies(m.v, m.t);
-  const b = load('books'); if (b) showBooks(b.v, b.t);
-  const ek = load('eksi'); if (ek) showEksi(ek.v, ek.t);
-  const xt = load('xtrends'); if (xt) showXTrends(xt.v, xt.t);
 }
 
 // Aşağı çekerek yenileme

@@ -57,5 +57,4 @@ h2 { margin: 0 0 10px; font-size: 1rem; font-weight: 600; }
 .rate.wide { grid-column: 1 / -1; }
 .value.gold { color: #e0b43a; }
 .sub-h { margin-top: 16px; }
-.entry { font-size: .85rem; line-height: 1.4; margin: 4px 0 0; color: var(--text); opacity: .85;
-  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+#gs-box[hidden] { display: none; }
